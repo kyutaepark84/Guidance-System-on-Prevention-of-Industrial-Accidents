@@ -136,3 +136,30 @@ fs.writeFileSync(pagesOut, page);
 fs.writeFileSync(path.join(ROOT, 'docs', '.nojekyll'), '');
 copyOcr(path.join(ROOT, 'docs', 'ocr'));
 console.log(`GitHub Pages 빌드 완료: ${path.relative(ROOT, pagesOut)}`);
+
+// ③ 단일 HTML 파일(인터넷 없이 더블클릭으로 실행): 라이브러리·OCR 엔진·학습데이터를 모두 파일 안에 넣는다.
+//    데이터는 이 브라우저(localStorage)에 저장된다.
+const LOCAL_LIBS = [
+  'node_modules/jszip/dist/jszip.min.js',
+  'node_modules/exceljs/dist/exceljs.min.js',
+  'node_modules/pdfjs-dist/build/pdf.min.js',
+  'node_modules/pdfjs-dist/build/pdf.worker.min.js',
+];
+const inlineJs = (src) => src.replace(/<\/script/gi, '<\\/script');
+const b64 = (p) => fs.readFileSync(path.join(ROOT, p)).toString('base64');
+const ocrBlocks = [
+  ['tg-ocr-tesseract', b64(OCR_FILES['tesseract.min.js'])],
+  ['tg-ocr-worker', b64(OCR_FILES['worker.min.js'])],
+  ['tg-ocr-core', b64(OCR_FILES['tesseract-core-simd-lstm.wasm.js'])],
+  ['tg-ocr-kor', b64(OCR_LANGS.kor)],
+  ['tg-ocr-eng', b64(OCR_LANGS.eng)],
+].map(([id, data]) => `<script type="text/plain" id="${id}">${data}</script>`).join('\n');
+const single = html
+  .replace(LIBS.map((u) => `<script src="${u}"></script>`).join('\n'), () => LOCAL_LIBS.map((p) => `<script>\n${inlineJs(read(p))}\n</script>`).join('\n'))
+  .replace("window.__TG_OCR = { base: new URL('ocr/', location.href).href };", 'window.__TG_OCR = { inline: true };');
+if (single.includes('cdnjs.cloudflare.com') || !single.includes('__TG_OCR = { inline: true }')) throw new Error('단일 HTML 변환 실패');
+const singlePage = page.replace(html.split('\n').slice(1).join('\n'), () => ocrBlocks + '\n' + single.split('\n').slice(1).join('\n'));
+const singleOut = path.join(ROOT, 'materials', '재해예방_기술지도_관리시스템_DEMO.html');
+fs.mkdirSync(path.dirname(singleOut), { recursive: true });
+fs.writeFileSync(singleOut, singlePage);
+console.log(`단일 HTML 빌드 완료: ${path.relative(ROOT, singleOut)} (${(singlePage.length / 1048576).toFixed(1)} MB)`);

@@ -22,5 +22,8 @@
     "multer": "^2.4.0",
     "pdf-parse": "^2.4.5",
     "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "pdfjs-dist": "^3.11.174"
   }
 }

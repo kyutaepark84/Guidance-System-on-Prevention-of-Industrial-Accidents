@@ -2951,9 +2951,41 @@ function loadScript(src) {
   });
 }
 
+// 단일 HTML 파일 배포(scripts/build-web.js ③): 엔진·학습데이터가 페이지 안에 base64로 들어 있다.
+// 로컬 파일(file://)로 열면 옆 파일을 불러올 수 없으므로, 작업자 스크립트 하나(blob)에 학습데이터·OCR 엔진·작업자 코드를 모두 담는다.
+const inlineText = (id) => document.getElementById(id).textContent.trim();
+const fromB64 = (id) => new TextDecoder().decode(Uint8Array.from(atob(inlineText(id)), (ch) => ch.charCodeAt(0)));
+const blobUrl = (parts) => URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }));
+
+async function inlineWorker() {
+  if (!window.Tesseract) {
+    const u = blobUrl([fromB64('tg-ocr-tesseract')]);
+    await loadScript(u);
+  }
+  const shim = 'self.__TG_LANG={kor:' + JSON.stringify(inlineText('tg-ocr-kor')) + ',eng:' + JSON.stringify(inlineText('tg-ocr-eng')) + '};\n'
+    + 'var __of=self.fetch.bind(self);self.fetch=function(i,o){var u=String(i&&i.url?i.url:i);var m=/(\\w+)\\.traineddata\\.gz$/.exec(u);'
+    + 'if(!m||!self.__TG_LANG[m[1]])return __of(i,o);var b=atob(self.__TG_LANG[m[1]]),a=new Uint8Array(b.length);'
+    + 'for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);return Promise.resolve(new Response(a,{status:200}));};\n';
+  // OCR 엔진(TesseractCore)을 먼저 정의해 두면 작업자가 따로 불러오지 않는다
+  const workerUrl = blobUrl([shim, fromB64('tg-ocr-core'), '\n', fromB64('tg-ocr-worker')]);
+  return window.Tesseract.createWorker(['kor', 'eng'], 1, {
+    workerPath: workerUrl,
+    workerBlobURL: false,
+    corePath: 'inline/tesseract-core-simd-lstm.wasm.js',
+    langPath: 'https://inline.invalid',
+    cacheMethod: 'none',
+    gzip: true,
+  });
+}
+
 async function worker() {
   if (!workerP) {
     workerP = (async () => {
+      if (cfg().inline) {
+        const w = await inlineWorker();
+        await w.setParameters({ preserve_interword_spaces: '1' });
+        return w;
+      }
       if (!window.Tesseract) await loadScript(abs('tesseract.min.js'));
       // worker-shim.js: 학습데이터(.gz) 요청을 base64 텍스트(.gz.txt)로 받아 푼 뒤 원래 OCR 작업자를 실행
       // (웹페이지 배포에서 .gz 파일을 쓸 수 없어서 텍스트로 바꿔 둠 — scripts/build-web.js)
