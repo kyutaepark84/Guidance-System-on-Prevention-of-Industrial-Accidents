@@ -5,7 +5,7 @@ const dates = require('./dates');
 const wf = require('./workflow');
 const views = require('./views');
 const userimport = require('./userimport');
-const { analyzeContract, analyzeTgContract } = require('./extract');
+const { analyzeContract, analyzeTgContract, analyzeExtensionDoc } = require('./extract');
 const settlement = require('./settlement');
 const { seed } = require('./seed');
 
@@ -76,7 +76,7 @@ async function handle(method, url, body, sessionUser) {
 
   const user = sessionUser && db.users.find((u) => u.id === sessionUser.id && u.active !== false);
   if (!user) throw err('사용자를 선택(로그인)해 주세요.', 401);
-  if (MUTATING.test(method) && platform && platform.readOnly && !READONLY_OK.includes(path)) {
+  if (MUTATING.test(method) && platform && platform.readOnly && !READONLY_OK.includes(path) && !/^\/projects\/[^/]+\/ext-analyze$/.test(path)) {
     throw err('이 화면은 읽기 전용으로 열렸습니다. 공유 설정에서 편집 권한(참여자 이상)을 받아야 데이터를 바꿀 수 있습니다.', 403);
   }
 
@@ -108,6 +108,18 @@ async function handle(method, url, body, sessionUser) {
     checkFile(file);
     try { result = await analyzeTgContract(await bytesOf(file), file.name); } catch (e) {
       result = { fields: {}, evidence: {}, missing: ['contractDate', 'guidanceStart', 'guidanceEnd', 'plannedCount'], warning: e.message };
+    }
+  } else if (method === 'POST' && parts[0] === 'projects' && parts[2] === 'ext-analyze') {
+    const { fields, files } = splitForm(body);
+    const role = views.EXT_ROLE[fields.kind];
+    if (!role) throw err('알 수 없는 연장 서류 종류입니다.');
+    allow(user, role);
+    if (!files.length) throw err('파일을 선택해 주세요.');
+    const p = getProject(parts[1], user);
+    const file = files[0].file;
+    checkFile(file);
+    try { result = await analyzeExtensionDoc(await bytesOf(file), file.name, fields.kind, views.extContext(p, fields.kind)); } catch (e) {
+      result = { fields: {}, evidence: {}, checks: [], missing: [], warning: e.message };
     }
   } else if (method === 'POST' && path === '/projects') {
     allow(user, 'PURCHASE');

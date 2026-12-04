@@ -188,3 +188,18 @@ test('가시성: 협력업체는 자사 공사만, 기관은 지정 공사만', 
 });
 
 test.after(() => fs.rmSync(store.DATA_DIR, { recursive: true, force: true }));
+
+test('기간 연장 서류: 변경 후 값을 읽고 앞 단계 값과 대조', () => {
+  const { parseExtensionText } = require('../server/extract');
+  const c = parseExtensionText(['변 경 계 약 서', '계약번호 : C-1-C1', '변경 전 계약기간 : 2026. 12. 9. ~ 2027. 2. 5.', '변경 후 계약기간 : 2026. 12. 9. ~ 2027. 3. 31.',
+    '변경 전 계약금액 : 200,000,000원', '변경 후 계약금액 : 240,000,000원'].join('\n'), 'contract', { contractNo: 'C-1', amount: 200000000, currentEnd: '2027-02-05' });
+  assert.equal(c.fields.newEndDate, '2027-03-31');
+  assert.equal(c.fields.newAmount, 240000000);
+  assert.ok(!c.checks.some((x) => x.level === 'warn'));
+  const t = parseExtensionText(['기술지도 추가(변경) 계약서', '원 기술지도 계약일자 : 2026년 12월 4일', '계약일자 : 2027년 1월 25일',
+    '변경 전 기술지도 기간 : 2026. 12. 9. ~ 2027. 2. 5.', '기술지도 기간 : 2026. 12. 9. ~ 2027. 3. 31.', '추가 기술지도 횟수 : 4회 (총 8회)'].join('\n'), 'tg', { currentEnd: '2027-02-05', expectedEnd: '2027-04-30' });
+  assert.equal(t.fields.guidanceEnd, '2027-03-31');
+  assert.equal(t.fields.contractDate, '2027-01-25');
+  assert.equal(t.fields.addCount, 4);
+  assert.ok(t.checks.some((x) => x.level === 'warn' && /앞 단계/.test(x.text)));
+});

@@ -861,27 +861,30 @@ function renderActions(p) {
   if (A.has('ext_purchase') && p.extension?.step === 'PURCHASE') {
     cards.push(card(`📄 ${p.extension.round}차 연장 — 계약서 갱신`, '구매부서', `
       ${dropField('file_EXT_PURCHASE_CONTRACT', p.type === 'UNIT_PRICE' ? '갱신 계약서(가계약서/본계약서)' : '갱신(변경) 계약서', { required: true, multiple: true })}
+      <div class="ext-msg"></div>
       <div class="form" style="margin-top:8px">
         ${p.type === 'UNIT_PRICE' ? '<label>계약서 구분</label><select name="contractKind"><option>가계약서</option><option>본계약서</option><option>가계약서+본계약서</option></select>' : ''}
-        <label class="req">변경 종료일</label><input type="date" name="newEndDate" value="${addDays(p.endDate, 30)}">
-        <label>변경 계약금액(원)</label><div><input name="newAmount" placeholder="변경 시 입력" data-amount inputmode="numeric"></div>
+        <label class="req">변경 종료일</label><div><input type="date" name="newEndDate" value="${addDays(p.endDate, 30)}"><div class="field-note" data-ev="newEndDate">계약서를 올리면 변경 후 종료일을 자동으로 읽습니다.</div></div>
+        <label>변경 계약금액(원)</label><div><input name="newAmount" placeholder="변경 시 입력" data-amount inputmode="numeric"><div class="field-note" data-ev="newAmount"></div></div>
       </div>
-      <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-act="ext_purchase">갱신 계약서 제출</button></div>`));
+      <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-act="ext_purchase">갱신 계약서 제출</button></div>`, 'ext-pur-card'));
   }
   if (A.has('ext_contractor') && p.extension?.step === 'CONTRACTOR') {
     const ef = p.files.find((f) => f.id === p.extension.contractFileId);
     cards.push(card(`📂 ${p.extension.round}차 연장 — 관련서류 제출`, '협력업체', `
       <div class="small" style="margin-bottom:8px">갱신 계약서: ${ef ? `${fileLink(ef)} <span class="muted">(구매부서 등록분 자동 첨부)</span>` : '<span class="muted">-</span>'}</div>
       ${dropField('file_EXT_INSURANCE', '산재가입증명서 갱신', { required: true, multiple: true })}
+      <div class="ext-msg"></div>
       <div style="margin-top:8px">${dropField('file_EXT_DOCS', '납품연기원 (해당 시)', { multiple: true })}</div>
-      <div class="form" style="margin-top:8px"><label class="req">연장계약 종료일</label><input type="date" name="newEndDate" value="${esc(p.endDate)}"><label>비고</label><input name="note_ec"></div>
-      <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-act="ext_contractor" data-note="note_ec">관련서류 제출</button></div>`));
+      <div class="form" style="margin-top:8px"><label class="req">연장계약 종료일</label><div><input type="date" name="newEndDate" value="${esc(p.endDate)}"><div class="field-note" data-ev="newEndDate">기본값: 구매부서 갱신 계약 종료일. 증명서를 올리면 공사기간을 읽어 대조합니다.</div></div><label>비고</label><input name="note_ec"></div>
+      <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-act="ext_contractor" data-note="note_ec">관련서류 제출</button></div>`, 'ext-con-card'));
   }
   if (A.has('ext_agency') && p.extension?.step === 'AGENCY') {
     cards.push(card(`🖋 ${p.extension.round}차 연장 — 기술지도 추가계약서 제출`, '기술지도기관', `
       ${dropField('file_EXT_TG_CONTRACT', '기술지도 추가계약서', { required: true, multiple: true })}
-      <div class="form" style="margin-top:8px"><label class="req">연장 기술지도 종료일</label><div><input type="date" name="guidanceEnd" value="${esc(p.extension.contractorEndDate || p.endDate)}"><div class="field-note">기본값: 협력업체가 제출한 연장계약 종료일(수정 가능)</div></div></div>
-      <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-act="ext_agency">추가계약서 제출 → 연장 완료</button></div>`));
+      <div class="ext-msg"></div>
+      <div class="form" style="margin-top:8px"><label class="req">연장 기술지도 종료일</label><div><input type="date" name="guidanceEnd" value="${esc(p.extension.contractorEndDate || p.endDate)}"><div class="field-note" data-ev="guidanceEnd">기본값: 협력업체가 제출한 연장계약 종료일(수정 가능). 추가계약서를 올리면 기술지도 기간을 읽어 대조합니다.</div></div></div>
+      <div class="btn-row" style="margin-top:10px"><button class="btn primary" data-act="ext_agency">추가계약서 제출 → 연장 완료</button></div>`, 'ext-ag-card'));
   }
   if (A.has('close')) {
     const open = (p.visits || []).filter((v) => v.status === 'SCHEDULED');
@@ -923,6 +926,45 @@ function renderActions(p) {
         $('#tg-msg').innerHTML = (r.notice ? `<div class="alert info">🔍 ${esc(r.notice)}</div>` : '') + (r.warning ? `<div class="alert warn">${esc(r.warning)}</div>`
           : `<div class="alert ${miss.length ? 'warn' : 'ok'}">${miss.length ? `일부 항목을 찾지 못했습니다: <b>${esc(miss.join(', '))}</b> — 직접 입력해 주세요.` : '계약서에서 계약일자·기간·횟수를 추출했습니다.'} <span class="small">(노란색 = 자동 추출값)</span></div>`);
       } catch (err) { $('#tg-msg').innerHTML = `<div class="alert warn">${esc(err.message)}</div>`; }
+    });
+  }
+  // 기간 연장 서류: 첨부 시 자동 분석(스캔본은 OCR) + 앞 단계 값과 대조
+  const EXT_CARDS = [
+    ['#ext-pur-card', 'file_EXT_PURCHASE_CONTRACT', 'contract', { newEndDate: '변경 종료일', newAmount: '변경 계약금액' }],
+    ['#ext-con-card', 'file_EXT_INSURANCE', 'insurance', { newEndDate: '연장계약 종료일' }],
+    ['#ext-ag-card', 'file_EXT_TG_CONTRACT', 'tg', { guidanceEnd: '연장 기술지도 종료일' }],
+  ];
+  for (const [sel, input, kind, labels] of EXT_CARDS) {
+    const el = $(sel, box);
+    if (!el) continue;
+    el.addEventListener('dz-change', async (e) => {
+      const inp = e.target.querySelector && e.target.querySelector('input[type=file]');
+      if (!inp || inp.name !== input) return;
+      const f = e.detail.files[0];
+      const msg = $('.ext-msg', el);
+      if (!f) { msg.innerHTML = ''; return; }
+      msg.innerHTML = '<div class="alert info">⏳ 서류 분석 중... (스캔본은 OCR로 읽어 쪽당 5~20초 걸릴 수 있습니다)</div>';
+      const fd = new FormData(); fd.append('kind', kind); fd.append('file', f);
+      try {
+        const r = await api('POST', `/projects/${p.id}/ext-analyze`, fd);
+        const fl = r.fields || {}, ev = r.evidence || {};
+        for (const k of Object.keys(labels)) {
+          const i = $(`[name="${k}"]`, el);
+          if (i && fl[k] != null) { i.value = fl[k]; i.classList.add('hl'); i.dispatchEvent(new Event('input', { bubbles: true })); }
+          const d = $(`[data-ev="${k}"]`, el);
+          if (d && ev[k]) d.textContent = `근거: ${ev[k]}`;
+        }
+        const extra = [];
+        if (fl.addCount != null) extra.push(`추가 기술지도 ${fl.addCount}회${fl.totalCount ? ` (총 ${fl.totalCount}회)` : ''}`);
+        if (fl.contractDate) extra.push(`추가계약일 ${fl.contractDate}`);
+        if (fl.insuranceNo) extra.push(`관리번호 ${fl.insuranceNo}`);
+        const miss = (r.missing || []).map((k) => labels[k] || k);
+        const checks = (r.checks || []).map((c) => `<div class="alert ${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'info'}">${c.level === 'warn' ? '⚠ ' : c.level === 'ok' ? '✔ ' : ''}${esc(c.text)}</div>`).join('');
+        msg.innerHTML = (r.notice ? `<div class="alert info">🔍 ${esc(r.notice)}</div>` : '')
+          + (r.warning ? `<div class="alert warn">${esc(r.warning)}</div>`
+            : `<div class="alert ${miss.length ? 'warn' : 'ok'}">${miss.length ? `일부 항목을 찾지 못했습니다: <b>${esc(miss.join(', '))}</b> — 직접 입력해 주세요.` : '서류에서 연장 정보를 읽었습니다.'}${extra.length ? ` ${esc(extra.join(' · '))}` : ''} <span class="small">(노란색 = 자동 추출값)</span></div>`)
+          + checks;
+      } catch (err) { msg.innerHTML = `<div class="alert warn">${esc(err.message)}</div>`; }
     });
   }
   if ($('#wd-card')) workDayPicker(p);

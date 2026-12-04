@@ -6,7 +6,7 @@ const multer = require('multer');
 const store = require('./db');
 const dates = require('./dates');
 const wf = require('./workflow');
-const { analyzeContract, analyzeTgContract } = require('./extract');
+const { analyzeContract, analyzeTgContract, analyzeExtensionDoc } = require('./extract');
 const views = require('./views');
 const userimport = require('./userimport');
 const settlement = require('./settlement');
@@ -104,6 +104,21 @@ api.post('/tg-contracts/analyze', allow('AGENCY'), upload.single('file'), wrap(a
     res.json(await analyzeTgContract(req.file.buffer, req.file.originalname));
   } catch (e) {
     res.json({ fields: {}, evidence: {}, missing: ['contractDate', 'guidanceStart', 'guidanceEnd', 'plannedCount'], warning: e.message });
+  }
+}));
+
+// 기간 연장 서류 분석: 변경계약서(구매) / 산재가입증명서 갱신(협력업체) / 기술지도 추가계약서(기관)
+api.post('/projects/:id/ext-analyze', upload.single('file'), wrap(async (req, res) => {
+  const kind = (req.body || {}).kind;
+  const role = views.EXT_ROLE[kind];
+  if (!role) throw new wf.WfError('알 수 없는 연장 서류 종류입니다.');
+  if (req.user.role !== 'ADMIN' && req.user.role !== role) throw new wf.WfError('권한이 없습니다.', 403);
+  if (!req.file) throw new wf.WfError('파일을 선택해 주세요.');
+  const p = getProject(req);
+  try {
+    res.json(await analyzeExtensionDoc(req.file.buffer, req.file.originalname, kind, views.extContext(p, kind)));
+  } catch (e) {
+    res.json({ fields: {}, evidence: {}, checks: [], missing: [], warning: e.message });
   }
 }));
 

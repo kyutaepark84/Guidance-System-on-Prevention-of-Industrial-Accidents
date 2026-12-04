@@ -394,6 +394,93 @@ function parseTgContractText(text) {
   return { fields, evidence, missing, textPreview: joined.slice(0, 3000) };
 }
 
+// ───────────────────────── 기간 연장 서류 ─────────────────────────
+// 변경계약서·산재가입증명서(갱신)·기술지도 추가계약서에는 '변경 전/후' 값이 함께 적혀 있다.
+// '변경 후·연장 후' 줄을 먼저 보고, '변경 전·당초·원 계약' 줄은 건너뛴다.
+const BEFORE_RE = /변\s*경\s*전|연\s*장\s*전|당\s*초|종\s*전|기\s*존|원\s*(?:계\s*약|기\s*술\s*지\s*도|공\s*사)|최\s*초/;
+const AFTER_RE = /변\s*경\s*후|연\s*장\s*후|변\s*경\s*(?:계\s*약)?\s*(?:기\s*간|금\s*액)|연\s*기\s*요\s*청|연\s*장\s*(?:계\s*약)?\s*(?:기\s*간|종\s*료)/;
+const labelPart = (line) => { const i = line.search(/[:：]/); return i >= 0 ? line.slice(0, i) : line.slice(0, 16); };
+
+function splitBeforeAfter(lines) {
+  const after = [], neutral = [];
+  for (const l of lines) {
+    const lab = labelPart(l);
+    if (BEFORE_RE.test(lab)) continue;
+    (AFTER_RE.test(lab) ? after : neutral).push(l);
+  }
+  return { after, neutral };
+}
+
+// 줄 묶음에서 기간 끝날짜(없으면 단일 종료일)를 찾는다
+function endDateIn(lines, periodLabels, endLabels) {
+  const per = periodByLabels(lines, periodLabels) || findPeriod(lines);
+  if (per) return { date: per.end, start: per.start, line: per.line };
+  const e = firstDateByLabels(lines, endLabels);
+  return e ? { date: e.date, line: e.line } : null;
+}
+
+const EXT_KINDS = {
+  contract: { label: '갱신(변경) 계약서', required: ['newEndDate'] },
+  insurance: { label: '산재가입증명서(갱신)', required: ['newEndDate'] },
+  tg: { label: '기술지도 추가계약서', required: ['guidanceEnd'] },
+};
+
+function parseExtensionText(text, kind, ctx = {}) {
+  const lines = toLines(text);
+  const joined = lines.join('\n');
+  const { after, neutral } = splitBeforeAfter(lines);
+  const fields = {}, evidence = {}, checks = [];
+  const pick = (fn) => fn(after) || fn(neutral);
+
+  if (kind === 'contract') {
+    const end = pick((ls) => endDateIn(ls, ['변경후계약기간', '변경후공사기간', '변경계약기간', '연장후계약기간', ...PERIOD_LABELS], ['변경후준공일', '변경준공일', ...END_LABELS]));
+    if (end) { fields.newEndDate = end.date; evidence.newEndDate = end.line; }
+    const amt = pick(findAmount);
+    if (amt) { fields.newAmount = amt.value; evidence.newAmount = amt.line; }
+    const no = /계\s*약\s*번\s*호\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-_/]{2,})/.exec(joined);
+    if (no) { fields.contractNo = no[1]; evidence.contractNo = no[0]; }
+    if (fields.contractNo && ctx.contractNo && !fields.contractNo.startsWith(ctx.contractNo)) checks.push({ level: 'warn', text: `계약번호(${fields.contractNo})가 등록된 계약번호(${ctx.contractNo})와 다릅니다.` });
+    if (fields.newAmount != null && ctx.amount != null) checks.push({ level: 'info', text: `계약금액 ${Number(ctx.amount).toLocaleString('ko-KR')}원 → ${fields.newAmount.toLocaleString('ko-KR')}원` });
+  } else if (kind === 'insurance') {
+    const end = pick((ls) => endDateIn(ls, ['변경후공사기간', '공사기간', '보험기간', '적용기간', '계약기간'], ['연기요청기한', ...END_LABELS]));
+    if (end) { fields.newEndDate = end.date; evidence.newEndDate = end.line; }
+    const no = /관\s*리\s*번\s*호\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-_/]{2,})/.exec(joined);
+    if (no) { fields.insuranceNo = no[1]; evidence.insuranceNo = no[0]; }
+    if (ctx.companyName) {
+      const co = labelValue(lines, ['사업장명', '상호', '사업장', '업체명']);
+      if (co) {
+        fields.companyName = co.value; evidence.companyName = co.line;
+        if (normCo(co.value) !== normCo(ctx.companyName)) checks.push({ level: 'warn', text: `사업장명(${co.value})이 공사 업체명(${ctx.companyName})과 다릅니다.` });
+      }
+    }
+  } else if (kind === 'tg') {
+    const end = pick((ls) => endDateIn(ls, ['변경후기술지도기간', '연장후기술지도기간', '기술지도기간', '지도기간', '기술지도계약기간', '계약기간'], END_LABELS));
+    if (end) { fields.guidanceEnd = end.date; evidence.guidanceEnd = end.line; }
+    const add = /추\s*가\s*(?:기\s*술\s*지\s*도\s*)?(?:횟\s*수)?\s*[:：]?\s*(\d{1,3})\s*회/.exec(joined);
+    if (add) { fields.addCount = Number(add[1]); evidence.addCount = add[0].trim(); }
+    const total = /총\s*(\d{1,3})\s*회/.exec(joined);
+    if (total) { fields.totalCount = Number(total[1]); evidence.totalCount = total[0]; }
+    const cd = firstDateByLabels(neutral.concat(after), CONTRACT_DATE_LABELS);
+    if (cd) { fields.contractDate = cd.date; evidence.contractDate = cd.line; }
+  }
+
+  // 공통 검토: 연장 후 종료일이 현재 종료일보다 뒤인지, 앞 단계 값과 같은지
+  const end = fields.newEndDate || fields.guidanceEnd;
+  if (end && ctx.currentEnd && end <= ctx.currentEnd) checks.push({ level: 'warn', text: `읽은 종료일(${end})이 현재 종료일(${ctx.currentEnd})보다 늦지 않습니다. 연장 후 날짜가 맞는지 확인해 주세요.` });
+  if (end && ctx.expectedEnd && end !== ctx.expectedEnd) checks.push({ level: 'warn', text: `읽은 종료일(${end})이 앞 단계에서 정한 종료일(${ctx.expectedEnd})과 다릅니다.` });
+  if (end && ctx.expectedEnd && end === ctx.expectedEnd) checks.push({ level: 'ok', text: `종료일(${end})이 앞 단계 값과 일치합니다.` });
+
+  const missing = (EXT_KINDS[kind] || { required: [] }).required.filter((k) => fields[k] == null);
+  return { fields, evidence, missing, checks, textPreview: joined.slice(0, 3000) };
+}
+
+async function analyzeExtensionDoc(buf, filename, kind, ctx = {}) {
+  if (!EXT_KINDS[kind]) throw new Error('알 수 없는 연장 서류 종류입니다.');
+  const info = await readText(buf, filename);
+  if (!info.text) return { fields: {}, evidence: {}, checks: [], missing: EXT_KINDS[kind].required, textPreview: '', warning: ocrNote(info) };
+  return withOcr(parseExtensionText(info.text, kind, ctx), info);
+}
+
 // ───────────────────────── OCR(스캔 문서) ─────────────────────────
 // 글자층이 거의 없는 PDF(스캔본)와 이미지 파일은 OCR로 읽는다. OCR 엔진은 실행 환경별 구현(./ocr)을 쓴다.
 const OCR_MIN_CHARS = 40; // 글자층이 이보다 적으면 스캔본으로 본다
@@ -485,4 +572,4 @@ async function analyzeTgContract(buf, filename) {
   return withOcr(parseTgContractText(info.text), info);
 }
 
-module.exports = { analyzeContract, analyzeTgContract, parseContractText, parseTgContractText, parseKoreanAmount, extractText, extractTextInfo, normalizeOcrText, datesIn, cellText };
+module.exports = { analyzeContract, analyzeTgContract, analyzeExtensionDoc, parseExtensionText, parseContractText, parseTgContractText, parseKoreanAmount, extractText, extractTextInfo, normalizeOcrText, datesIn, cellText };

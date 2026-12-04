@@ -169,4 +169,13 @@ async function exportProjects(user) {
   return { data: new Uint8Array(await wb.xlsx.writeBuffer()), filename: `기술지도_대상공사_${wf.today()}.xlsx` };
 }
 
-module.exports = { exportProjects, projectView, meta, dashboard, settlementsView, applySettings, upsertMaster, canSeeAllMail };
+// 기간 연장 서류 자동 분석 시 비교할 기준값(앞 단계에서 정한 값)
+const EXT_ROLE = { contract: 'PURCHASE', insurance: 'CONTRACTOR', tg: 'AGENCY' };
+function extContext(p, kind) {
+  if (kind === 'contract') return { contractNo: p.contractNo, amount: p.amount, currentEnd: p.endDate };
+  if (kind === 'insurance') return { companyName: p.companyName, expectedEnd: p.endDate };
+  if (kind === 'tg') return { currentEnd: p.guidancePeriod && p.guidancePeriod.end, expectedEnd: (p.extension && p.extension.contractorEndDate) || p.endDate };
+  return {};
+}
+
+module.exports = { extContext, EXT_ROLE, exportProjects, projectView, meta, dashboard, settlementsView, applySettings, upsertMaster, canSeeAllMail };
