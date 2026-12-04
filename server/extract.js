@@ -440,7 +440,7 @@ function parseExtensionText(text, kind, ctx = {}) {
     const no = /계\s*약\s*번\s*호\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-_/]{2,})/.exec(joined);
     if (no) { fields.contractNo = no[1]; evidence.contractNo = no[0]; }
     if (fields.contractNo && ctx.contractNo && !fields.contractNo.startsWith(ctx.contractNo)) checks.push({ level: 'warn', text: `계약번호(${fields.contractNo})가 등록된 계약번호(${ctx.contractNo})와 다릅니다.` });
-    if (fields.newAmount != null && ctx.amount != null) checks.push({ level: 'info', text: `계약금액 ${Number(ctx.amount).toLocaleString('ko-KR')}원 → ${fields.newAmount.toLocaleString('ko-KR')}원` });
+    if (fields.newAmount != null && ctx.amount != null) checks.push({ level: 'info', text: Number(ctx.amount) === fields.newAmount ? `계약금액 변경 없음 (${fields.newAmount.toLocaleString('ko-KR')}원)` : `계약금액 ${Number(ctx.amount).toLocaleString('ko-KR')}원 → ${fields.newAmount.toLocaleString('ko-KR')}원` });
   } else if (kind === 'insurance') {
     const end = pick((ls) => endDateIn(ls, ['변경후공사기간', '공사기간', '보험기간', '적용기간', '계약기간'], ['연기요청기한', ...END_LABELS]));
     if (end) { fields.newEndDate = end.date; evidence.newEndDate = end.line; }

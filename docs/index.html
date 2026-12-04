@@ -2121,7 +2121,7 @@ function parseExtensionText(text, kind, ctx = {}) {
     const no = /계\s*약\s*번\s*호\s*[:：]?\s*([A-Za-z0-9][A-Za-z0-9\-_/]{2,})/.exec(joined);
     if (no) { fields.contractNo = no[1]; evidence.contractNo = no[0]; }
     if (fields.contractNo && ctx.contractNo && !fields.contractNo.startsWith(ctx.contractNo)) checks.push({ level: 'warn', text: `계약번호(${fields.contractNo})가 등록된 계약번호(${ctx.contractNo})와 다릅니다.` });
-    if (fields.newAmount != null && ctx.amount != null) checks.push({ level: 'info', text: `계약금액 ${Number(ctx.amount).toLocaleString('ko-KR')}원 → ${fields.newAmount.toLocaleString('ko-KR')}원` });
+    if (fields.newAmount != null && ctx.amount != null) checks.push({ level: 'info', text: Number(ctx.amount) === fields.newAmount ? `계약금액 변경 없음 (${fields.newAmount.toLocaleString('ko-KR')}원)` : `계약금액 ${Number(ctx.amount).toLocaleString('ko-KR')}원 → ${fields.newAmount.toLocaleString('ko-KR')}원` });
   } else if (kind === 'insurance') {
     const end = pick((ls) => endDateIn(ls, ['변경후공사기간', '공사기간', '보험기간', '적용기간', '계약기간'], ['연기요청기한', ...END_LABELS]));
     if (end) { fields.newEndDate = end.date; evidence.newEndDate = end.line; }
@@ -4588,7 +4588,7 @@ function renderActions(p) {
   const tg = $('#tg-card');
   if (tg) {
     tg.addEventListener('dz-change', async (e) => {
-      const f = e.detail.files[0];
+      const f = e.detail.files[e.detail.files.length - 1]; // 여러 개를 올리면 마지막에 추가한 파일을 분석
       if (!f) return;
       $('#tg-msg').innerHTML = '<div class="alert info">⏳ 계약서 분석 중... (스캔본은 OCR로 읽어 쪽당 5~20초 걸릴 수 있습니다)</div>';
       const fd = new FormData(); fd.append('file', f);
@@ -4616,7 +4616,7 @@ function renderActions(p) {
     el.addEventListener('dz-change', async (e) => {
       const inp = e.target.querySelector && e.target.querySelector('input[type=file]');
       if (!inp || inp.name !== input) return;
-      const f = e.detail.files[0];
+      const f = e.detail.files[e.detail.files.length - 1]; // 여러 개를 올리면 마지막에 추가한 파일을 분석
       const msg = $('.ext-msg', el);
       if (!f) { msg.innerHTML = ''; return; }
       msg.innerHTML = '<div class="alert info">⏳ 서류 분석 중... (스캔본은 OCR로 읽어 쪽당 5~20초 걸릴 수 있습니다)</div>';
@@ -4635,10 +4635,11 @@ function renderActions(p) {
         if (fl.contractDate) extra.push(`추가계약일 ${fl.contractDate}`);
         if (fl.insuranceNo) extra.push(`관리번호 ${fl.insuranceNo}`);
         const miss = (r.missing || []).map((k) => labels[k] || k);
+        const hasWarn = (r.checks || []).some((c) => c.level === 'warn');
         const checks = (r.checks || []).map((c) => `<div class="alert ${c.level === 'warn' ? 'warn' : c.level === 'ok' ? 'ok' : 'info'}">${c.level === 'warn' ? '⚠ ' : c.level === 'ok' ? '✔ ' : ''}${esc(c.text)}</div>`).join('');
         msg.innerHTML = (r.notice ? `<div class="alert info">🔍 ${esc(r.notice)}</div>` : '')
           + (r.warning ? `<div class="alert warn">${esc(r.warning)}</div>`
-            : `<div class="alert ${miss.length ? 'warn' : 'ok'}">${miss.length ? `일부 항목을 찾지 못했습니다: <b>${esc(miss.join(', '))}</b> — 직접 입력해 주세요.` : '서류에서 연장 정보를 읽었습니다.'}${extra.length ? ` ${esc(extra.join(' · '))}` : ''} <span class="small">(노란색 = 자동 추출값)</span></div>`)
+            : `<div class="alert ${miss.length || hasWarn ? 'warn' : 'ok'}">${miss.length ? `일부 항목을 찾지 못했습니다: <b>${esc(miss.join(', '))}</b> — 직접 입력해 주세요.` : hasWarn ? '서류를 읽었지만 <b>확인이 필요합니다</b> — 올바른 연장 서류인지 아래 내용을 확인해 주세요.' : '서류에서 연장 정보를 읽었습니다.'}${extra.length ? ` ${esc(extra.join(' · '))}` : ''} <span class="small">(노란색 = 자동 추출값)</span></div>`)
           + checks;
       } catch (err) { msg.innerHTML = `<div class="alert warn">${esc(err.message)}</div>`; }
     });
