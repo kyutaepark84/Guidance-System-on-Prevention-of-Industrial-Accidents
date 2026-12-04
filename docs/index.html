@@ -1575,7 +1575,7 @@ function dailyCheck() {
     const days = endNoticeDaysFor(p, s);
     if (c.endIn <= days && c.endIn >= 0 && once(p, `END_NOTICE:${p.guidancePeriod.end}`)) {
       notifyAndLog(p, 'END_NOTICE', [...ALL4(), 'PURCHASE'], {
-        subject: `기술지도 기간 만료 ${c.endIn}일 전 안내`,
+        subject: c.endIn === 0 ? '기술지도 기간 오늘 만료 안내' : `기술지도 기간 만료 ${c.endIn}일 전 안내`,
         body: `재해예방 기술지도 기간이 ${p.guidancePeriod.end}에 만료됩니다(D-${c.endIn}).\n\n - 현장공사 완료 시, 기술지도 종결 조치해 주시기 바랍니다.\n - 기술지도 기간 연장 필요 시, 추가 서류(갱신 계약서, 산재가입증명서 갱신, 기술지도 추가계약서)를 제출해 주시기 바랍니다.`,
         sms: `기술지도 기간 만료 D-${c.endIn} - 종결 또는 연장 조치 요망`,
       }, `기간 만료 D-${c.endIn} 자동 안내 발송`);
@@ -3398,6 +3398,8 @@ function flush() {
   });
 }
 window.__TG_persist = () => { if (!timer) timer = setTimeout(flush, 30); };
+// 저장 대기 중에 창을 닫거나 새로고침해도 마지막 변경이 남도록 즉시 저장한다
+window.addEventListener('pagehide', () => { if (timer) { clearTimeout(timer); flush(); } });
 
 // 다른 사람이 바꾼 내용 반영
 let remoteTimer = null;

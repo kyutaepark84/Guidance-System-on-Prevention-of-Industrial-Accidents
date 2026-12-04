@@ -77,6 +77,8 @@ function flush() {
   });
 }
 window.__TG_persist = () => { if (!timer) timer = setTimeout(flush, 30); };
+// 저장 대기 중에 창을 닫거나 새로고침해도 마지막 변경이 남도록 즉시 저장한다
+window.addEventListener('pagehide', () => { if (timer) { clearTimeout(timer); flush(); } });
 
 // 다른 사람이 바꾼 내용 반영
 let remoteTimer = null;
